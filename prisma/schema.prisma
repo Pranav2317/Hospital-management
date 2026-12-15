@@ -1,0 +1,248 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  RECEPTION
+  DOCTOR
+  NURSE
+  BILLING
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum AppointmentStatus {
+  BOOKED
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+}
+
+enum BedStatus {
+  AVAILABLE
+  OCCUPIED
+  CLEANING
+  MAINTENANCE
+}
+
+enum AdmissionStatus {
+  ADMITTED
+  DISCHARGED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+
+enum ChargeType {
+  CONSULTATION
+  ROOM
+  PROCEDURE
+  LAB
+  PHARMACY
+  OTHER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  doctor       Doctor?
+  auditLogs    AuditLog[]
+}
+
+model Patient {
+  id               String   @id @default(cuid())
+  uhid             String   @unique
+  fullName         String
+  dateOfBirth      DateTime
+  gender           Gender
+  phone            String
+  address          String
+  emergencyName    String
+  emergencyPhone   String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  appointments     Appointment[]
+  admissions       Admission[]
+  bills            Bill[]
+  consultations    Consultation[]
+
+  @@index([fullName])
+  @@index([phone])
+}
+
+model Doctor {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id])
+  department   String
+  speciality   String
+  availability String   @default("Mon-Sat 09:00-17:00")
+  slotMinutes  Int      @default(15)
+  consultFee   Decimal  @default(500) @db.Decimal(10, 2)
+  active       Boolean  @default(true)
+  appointments Appointment[]
+  consultations Consultation[]
+  admissions   Admission[]
+}
+
+model Appointment {
+  id           String            @id @default(cuid())
+  patientId    String
+  patient      Patient           @relation(fields: [patientId], references: [id])
+  doctorId     String
+  doctor       Doctor            @relation(fields: [doctorId], references: [id])
+  department   String
+  dateTime     DateTime
+  status       AppointmentStatus @default(BOOKED)
+  reason       String
+  createdAt    DateTime          @default(now())
+  consultation Consultation?
+
+  // Partial unique index (non-cancelled) is added in the migration SQL.
+  @@index([doctorId, dateTime])
+  @@index([dateTime])
+}
+
+model Consultation {
+  id            String      @id @default(cuid())
+  appointmentId String      @unique
+  appointment   Appointment @relation(fields: [appointmentId], references: [id])
+  patientId     String
+  patient       Patient     @relation(fields: [patientId], references: [id])
+  doctorId      String
+  doctor        Doctor      @relation(fields: [doctorId], references: [id])
+  symptoms      String
+  diagnosis     String
+  notes         String      @default("")
+  advice        String      @default("")
+  prescription  Json        @default("[]")
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+model Ward {
+  id   String @id @default(cuid())
+  name String @unique
+  type String
+  rate Decimal @default(1000) @db.Decimal(10, 2) // per-day bed charge
+  beds Bed[]
+}
+
+model Bed {
+  id         String      @id @default(cuid())
+  wardId     String
+  ward       Ward        @relation(fields: [wardId], references: [id])
+  bedNumber  String
+  status     BedStatus   @default(AVAILABLE)
+  admissions Admission[]
+
+  @@unique([wardId, bedNumber])
+}
+
+model Admission {
+  id          String          @id @default(cuid())
+  patientId   String
+  patient     Patient         @relation(fields: [patientId], references: [id])
+  doctorId    String
+  doctor      Doctor          @relation(fields: [doctorId], references: [id])
+  department  String
+  bedId       String
+  bed         Bed             @relation(fields: [bedId], references: [id])
+  reason      String
+  admissionAt DateTime        @default(now())
+  status      AdmissionStatus @default(ADMITTED)
+  bill        Bill?
+  discharge   Discharge?
+
+  // Partial unique indexes (one ADMITTED admission per bed / per patient) are in the migration SQL.
+  @@index([status])
+}
+
+model Bill {
+  id            String        @id @default(cuid())
+  patientId     String
+  patient       Patient       @relation(fields: [patientId], references: [id])
+  admissionId   String?       @unique
+  admission     Admission?    @relation(fields: [admissionId], references: [id])
+  discount      Decimal       @default(0) @db.Decimal(10, 2)
+  taxPercent    Decimal       @default(5) @db.Decimal(5, 2)
+  paymentStatus PaymentStatus @default(UNPAID)
+  createdAt     DateTime      @default(now())
+  items         BillItem[]
+  payments      Payment[]
+}
+
+model BillItem {
+  id          String     @id @default(cuid())
+  billId      String
+  bill        Bill       @relation(fields: [billId], references: [id], onDelete: Cascade)
+  type        ChargeType
+  description String
+  quantity    Int        @default(1)
+  unitPrice   Decimal    @db.Decimal(10, 2)
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  billId    String
+  bill      Bill     @relation(fields: [billId], references: [id])
+  amount    Decimal  @db.Decimal(10, 2)
+  mode      String
+  reference String?
+  paidAt    DateTime @default(now())
+}
+
+model Discharge {
+  id             String    @id @default(cuid())
+  admissionId    String    @unique
+  admission      Admission @relation(fields: [admissionId], references: [id])
+  dischargeAt    DateTime
+  diagnosis      String
+  summary        String
+  advice         String
+  followUp       String?
+  overrideReason String?
+  finalStatus    String
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String
+  detail    String
+  createdAt DateTime @default(now())
+}
+
+model RateCard {
+  id          String     @id @default(cuid())
+  type        ChargeType
+  name        String     @unique
+  price       Decimal    @db.Decimal(10, 2)
+}
+
+model Counter {
+  key   String @id
+  value Int
+}
