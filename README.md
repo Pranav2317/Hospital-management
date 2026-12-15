@@ -2,6 +2,11 @@
 
 A role-aware full-stack web app covering the patient journey: **registration → appointment → consultation → IPD admission → bed allocation → billing → discharge**. Demo data only; not for clinical use.
 
+## Live demo
+- **App + API:** https://hospital-management-murex-chi.vercel.app (API under `/api/*`)
+- **Source:** https://github.com/Pranav2317/Hospital-management
+- Log in with the demo credentials below. Demo data only.
+
 ## Stack
 - **Next.js 16** (App Router, TypeScript) — UI and API routes in one deployable
 - **PostgreSQL + Prisma 6** — schema, SQL migrations (incl. partial unique indexes), seed
